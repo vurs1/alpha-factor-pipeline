@@ -1,15 +1,26 @@
-Deploying the Streamlit demo
+# Streamlit deployment
 
-Option A: Streamlit Cloud (quick)
-1. Push this repo to GitHub (create a new public repo).
-2. Go to https://share.streamlit.io and click 'New app' → connect your GitHub repo → select the branch and `app.py` as the entrypoint.
-3. Optional: set Python requirements via requirements.txt. Streamlit Cloud will install them.
+## Streamlit Community Cloud
 
-Option B: Run locally and share
-1. python -m venv .venv && .\.venv\Scripts\pip install -r requirements.txt
-2. streamlit run app.py
-3. Record your screen (or use OBS) and upload a demo video to the repo (e.g., /docs/demo.mp4) or include a short GIF in the README.
+1. Sign in at [share.streamlit.io](https://share.streamlit.io) with the GitHub account that can access this repository.
+2. Select **Create app** and choose `vurs1/alpha-factor-pipeline`.
+3. Set the branch to `main` and the entry point to `app.py`.
+4. Deploy the application. Streamlit installs the packages in `requirements.txt`.
 
-Notes
-- For quick demo results, run downloader once to cache data to data/prices.csv so the app starts quickly on each run.
-- If deploying on Streamlit Cloud, ensure the requirements.txt is up-to-date and the repo is public or grant Streamlit access to private repo.
+The application does not require secrets. Price data is downloaded from Yahoo Finance when the user refreshes the selected universe.
+
+## Local production check
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+Before redeploying, run:
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```

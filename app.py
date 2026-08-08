@@ -1,71 +1,113 @@
-"""Streamlit demo app to showcase the alpha-factor backtest.
-Run: streamlit run app.py
-"""
-import streamlit as st
-import pandas as pd
+"""Interactive interface for the alpha factor research pipeline."""
+
 import matplotlib.pyplot as plt
-from src.data_downloader import download_prices, load_cached_prices
-from src.data_pipeline import compute_momentum, compute_volatility, make_factor_matrix
+import streamlit as st
+
 from src.backtest import long_short_portfolio_returns
-from src.utils import cumulative_returns, sharpe_ratio
+from src.data_downloader import download_prices, load_cached_prices
+from src.data_pipeline import compute_momentum, make_factor_matrix
+from src.utils import (
+    annualized_return,
+    annualized_volatility,
+    cumulative_returns,
+    max_drawdown,
+    sharpe_ratio,
+)
 
-st.set_page_config(page_title='Alpha Factor Demo', layout='wide')
+st.set_page_config(
+    page_title="Alpha Factor Research",
+    page_icon="📈",
+    layout="wide",
+)
 
-st.title('Alpha Factor Pipeline — Demo')
+st.title("Alpha Factor Research Pipeline")
+st.caption(
+    "Cross-sectional momentum research with lagged execution, "
+    "turnover-based costs, and reproducible performance analysis."
+)
 
 with st.sidebar:
-    st.header('Data')
-    tickers_text = st.text_area('Tickers (comma-separated)', value='AAPL,MSFT,AMZN,GOOGL,META,NVDA,TSLA')
-    period = st.selectbox('Period', ['1y','2y','3y'], index=1)
-    use_cache = st.checkbox('Use cached data if available', value=True)
-    if st.button('Download / Refresh'):
-        tickers = [t.strip().upper() for t in tickers_text.split(',') if t.strip()]
-        with st.spinner('Downloading prices...'):
-            prices = download_prices(tickers, period=period)
-        st.success('Downloaded')
-        st.session_state['prices'] = prices
+    st.header("Research parameters")
+    tickers_text = st.text_area(
+        "Equity universe",
+        value="AAPL, MSFT, AMZN, GOOGL, META, NVDA, TSLA, JPM, XOM, JNJ",
+        help="Enter at least two comma-separated ticker symbols.",
+    )
+    period = st.selectbox("Price history", ["1y", "2y", "3y", "5y"], index=1)
+    momentum_window = st.slider("Momentum window (trading days)", 5, 126, 21)
+    transaction_cost_bps = st.slider("Cost per unit turnover (bps)", 0, 25, 5)
+    refresh = st.button("Refresh market data", type="primary", use_container_width=True)
 
-if 'prices' not in st.session_state:
+tickers = [ticker.strip().upper() for ticker in tickers_text.split(",") if ticker.strip()]
+
+if refresh:
     try:
-        if use_cache:
-            st.session_state['prices'] = load_cached_prices()
-        else:
-            st.session_state['prices'] = None
-    except Exception:
-        st.session_state['prices'] = None
+        with st.spinner("Downloading adjusted prices..."):
+            st.session_state["prices"] = download_prices(tickers, period=period)
+    except (ValueError, RuntimeError) as error:
+        st.error(str(error))
+        st.stop()
 
-prices = st.session_state.get('prices')
-if prices is None:
-    st.warning('No price data available. Use the sidebar to download.')
-    st.stop()
+if "prices" not in st.session_state:
+    try:
+        st.session_state["prices"] = load_cached_prices()
+    except FileNotFoundError:
+        st.info("Choose a universe and refresh market data to begin.")
+        st.stop()
 
-st.subheader('Price sample')
-st.dataframe(prices.iloc[-5:])
+prices = st.session_state["prices"]
+signal = compute_momentum(prices, window=momentum_window)
+daily_returns = long_short_portfolio_returns(
+    prices,
+    signal,
+    top_q=0.9,
+    bottom_q=0.1,
+    tc=transaction_cost_bps / 10_000,
+)
+equity_curve = cumulative_returns(daily_returns)
 
-st.subheader('Compute factors & run backtest')
-mom_window = st.slider('Momentum window (days)', 5, 126, 21)
-vol_window = st.slider('Vol window', 5, 63, 21)
+metric_columns = st.columns(5)
+metric_columns[0].metric("Total return", f"{equity_curve.iloc[-1]:.1%}")
+metric_columns[1].metric("Annualized return", f"{annualized_return(daily_returns):.1%}")
+metric_columns[2].metric("Annualized volatility", f"{annualized_volatility(daily_returns):.1%}")
+metric_columns[3].metric("Sharpe ratio", f"{sharpe_ratio(daily_returns):.2f}")
+metric_columns[4].metric("Maximum drawdown", f"{max_drawdown(daily_returns):.1%}")
 
-signal = compute_momentum(prices, window=mom_window)
-signal = signal.fillna(0)
+st.subheader("Strategy performance")
+figure, axis = plt.subplots(figsize=(11, 4.5))
+axis.plot(equity_curve.index, equity_curve.values, color="#7c3aed", linewidth=2)
+axis.axhline(0, color="#64748b", linewidth=0.8)
+axis.set_ylabel("Cumulative return")
+axis.grid(alpha=0.2)
+figure.tight_layout()
+st.pyplot(figure)
 
-cum_pnl = long_short_portfolio_returns(prices, signal, top_q=0.9, bottom_q=0.1, tc=0.0005)
-# convert cumulative series (already cumulative in backtest) into daily returns for metrics
-daily_returns = cum_pnl.diff().fillna(0)
+left_column, right_column = st.columns([3, 2])
+with left_column:
+    st.subheader("Recent adjusted prices")
+    st.dataframe(prices.tail(10), use_container_width=True)
 
-st.metric('Final cumulative return', f"{cum_pnl.iloc[-1]:.4f}")
-st.metric('Sharpe (ann)', f"{sharpe_ratio(daily_returns):.2f}")
+with right_column:
+    st.subheader("Latest factor snapshot")
+    factors = make_factor_matrix(
+        prices,
+        momentum_window=momentum_window,
+        volatility_window=momentum_window,
+    )
+    latest = factors.iloc[-1]
+    factor_summary = latest.groupby(lambda column: column.split("__")[-1]).mean()
+    st.bar_chart(factor_summary)
 
-st.subheader('Cumulative PnL')
-fig, ax = plt.subplots(figsize=(10,4))
-ax.plot(cum_pnl.index, cum_pnl.values)
-ax.set_title('Cumulative PnL')
-ax.grid(True)
-st.pyplot(fig)
+with st.expander("Methodology and assumptions"):
+    st.markdown(
+        """
+        - Securities are ranked by trailing total return on each date.
+        - The top decile is held long and the bottom decile is held short.
+        - Each side is equal weighted and positions are applied one day later.
+        - Trading costs are proportional to the absolute daily change in weights.
+        - Metrics are calculated from daily net strategy returns using 252 periods per year.
 
-st.subheader('Factor exposures (last day)')
-factors = make_factor_matrix(prices)
-last = factors.iloc[-1]
-st.bar_chart(last.groupby(lambda c: c.split('__')[-1]).mean())
-
-st.info('To share: deploy this repo to Streamlit Cloud (https://streamlit.io) or run locally and share a screen recording.')
+        This application is for research and educational use only. Results are sensitive
+        to the selected universe, date range, data quality, and transaction-cost assumption.
+        """
+    )

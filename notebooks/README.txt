@@ -1,2 +1,3 @@
-Notebook demo: open demo.ipynb in Jupyter. It generates synthetic data, computes momentum, runs the backtest, and plots results.
-If you run locally: from project root, start `jupyter lab` or `jupyter notebook`, open notebooks/demo.ipynb, and run all cells.
+Open research.ipynb from the project root with Jupyter Lab or Jupyter Notebook.
+The notebook uses a deterministic synthetic equity universe to document factor construction,
+lagged portfolio formation, transaction costs, and cumulative performance.
