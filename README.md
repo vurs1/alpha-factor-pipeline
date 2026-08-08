@@ -1,6 +1,6 @@
 Alpha Factor Research Pipeline
 
-This repo is a scaffold for an interview-ready quantitative finance project focusing on alpha factor research: data ingestion, factor construction, walk-forward backtesting, and simple ML for forecasting.
+This repo is a scaffold for a quantitative finance project focusing on alpha factor research: data ingestion, factor construction, walk-forward backtesting, and simple ML for forecasting.
 
 Contents
 - src/data_pipeline.py — data loading & factor computation (momentum, volatility, size)
